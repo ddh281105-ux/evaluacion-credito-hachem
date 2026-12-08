@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evaluación Candidatas a Crédito 2026 — BX y NF</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f4f6f9; color: #1e293b; }
+    .container { max-width: 1050px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 18px; }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; }
+    .sub { color: #475569; font-size: 0.92rem; margin-bottom: 14px; }
+    select, button, textarea { font-family: inherit; }
+    select { width: 100%; max-width: 460px; padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 1rem; }
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+    .pill { background: #eef2ff; color: #1e3a8a; padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 10px 8px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 700; color: #334155; }
+    .ok { background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 6px; font-weight: 600; font-size: 0.8rem; display: inline-block; }
+    .warn { background: #fef9c3; color: #854d0e; padding: 3px 8px; border-radius: 6px; font-weight: 600; font-size: 0.8rem; display: inline-block; }
+    .chk-group label { display: block; margin-bottom: 4px; font-size: 0.83rem; cursor: pointer; }
+    textarea { width: 100%; min-height: 44px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px; font-size: 0.82rem; }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+    button { padding: 11px 18px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; font-size: 0.95rem; }
+    .btn-primary { background: #0f172a; color: #fff; }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .msg { margin-top: 12px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Evaluación de Empresas Candidatas a Crédito (Corte 2026)</h1>
+      <div class="sub">
+        Selecciona tu nombre para ver solo las empresas que atendiste. Para ser candidata a crédito debe cumplir:
+        <strong>(1) ≥ 70% de sesiones</strong> según su programa/asignación, <strong>(2) madurez ≥ 2 años</strong> y <strong>(3) estabilidad financiera y organizacional</strong>.
+      </div>
+      <label for="consultorSelect"><strong>1. Selecciona tu nombre como consultor:</strong></label><br/><br/>
+      <select id="consultorSelect">
+        <option value="">-- Elige un consultor --</option>
+      </select>
+      <div id="statsBox" class="stats"></div>
+    </div>
+
+    <div class="card" id="tablaCard" style="display:none;">
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Candidata</th>
+              <th>Inst. / ID</th>
+              <th>Empresa</th>
+              <th>Programa</th>
+              <th>Avance (≥70%)</th>
+              <th>Criterios de Crédito</th>
+              <th>Notas</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyEmpresas"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn-primary" id="btnEnviar">Enviar evaluación a Google Sheets</button>
+        <button class="btn-secondary" id="btnDescargar">Descargar JSON de selección (prueba local)</button>
+      </div>
+      <div id="estadoEnvio" class="msg"></div>
+    </div>
+  </div>
+
+  <script>
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx9Q_qHxYj3lZjht_KW669JjI73bf9hZjU4bNiBbywoY2NTCTODKWAr-uweSOZvucaw/exec";
+    let allData = [];
+    let currentRows = [];
+
+    async function init() {
+      const res = await fetch("./empresas_2026.json");
+      allData = await res.json();
+      const consultores = [...new Set(allData.map(d => d.consultor))].sort((a, b) => a.localeCompare(b, "es"));
+      const sel = document.getElementById("consultorSelect");
+      consultores.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener("change", renderConsultor);
+      document.getElementById("btnEnviar").addEventListener("click", enviarEvaluacion);
+      document.getElementById("btnDescargar").addEventListener("click", descargarSeleccion);
+    }
+
+    function renderConsultor() {
+      const nombre = document.getElementById("consultorSelect").value;
+      const card = document.getElementById("tablaCard");
+      const tbody = document.getElementById("tbodyEmpresas");
+      const statsBox = document.getElementById("statsBox");
+      document.getElementById("estadoEnvio").textContent = "";
+
+      if (!nombre) {
+        card.style.display = "none";
+        statsBox.innerHTML = "";
+        return;
+      }
+
+      currentRows = allData.filter(d => d.consultor === nombre);
+      const cumplen70 = currentRows.filter(d => d.cumple_70).length;
+      statsBox.innerHTML = `
+        <span class="pill">Atendidas con sesiones: ${currentRows.length}</span>
+        <span class="pill">Cumplen ≥ 70% avance: ${cumplen70}</span>
+        <span class="pill">Avance menor a 70%: ${currentRows.length - cumplen70}</span>
+      `;
+
+      tbody.innerHTML = "";
+      currentRows.forEach((item, idx) => {
+        const badge = item.cumple_70
+          ? `<span class="ok">✓ ${item.pct_avance}% (${item.sesiones}/${item.meta_sesiones} · mín ${item.min_70})</span>`
+          : `<span class="warn">⚠ ${item.pct_avance}% (${item.sesiones}/${item.meta_sesiones} · mín ${item.min_70})</span>`;
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><input type="checkbox" class="chk-cand" data-idx="${idx}" /></td>
+          <td><strong>${item.institucion}</strong><br/><span>${item.id_empresa}</span></td>
+          <td>${item.empresa}</td>
+          <td>${item.programa}</td>
+          <td>${badge}</td>
+          <td class="chk-group">
+            <label><input type="checkbox" class="chk-madurez" data-idx="${idx}" ${item.cumple_70 ? "" : "disabled"} /> Madurez ≥ 2 años</label>
+            <label><input type="checkbox" class="chk-estab" data-idx="${idx}" ${item.cumple_70 ? "" : "disabled"} /> Estabilidad fin. y org.</label>
+          </td>
+          <td><textarea class="txt-nota" data-idx="${idx}" placeholder="Observación o destino..."></textarea></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      card.style.display = "block";
+    }
+
+    function recolectarSeleccion() {
+      const consultor = document.getElementById("consultorSelect").value;
+      const seleccionados = [];
+      document.querySelectorAll(".chk-cand:checked").forEach(chk => {
+        const idx = Number(chk.dataset.idx);
+        const item = currentRows[idx];
+        const madurez = document.querySelector(`.chk-madurez[data-idx="${idx}"]`).checked;
+        const estab = document.querySelector(`.chk-estab[data-idx="${idx}"]`).checked;
+        const nota = document.querySelector(`.txt-nota[data-idx="${idx}"]`).value.trim();
+        seleccionados.push({
+          fecha_evaluacion: new Date().toISOString(),
+          consultor,
+          institucion: item.institucion,
+          id_empresa: item.id_empresa,
+          empresa: item.empresa,
+          programa: item.programa,
+          sesiones: item.sesiones,
+          meta_sesiones: item.meta_sesiones,
+          pct_avance: item.pct_avance,
+          cumple_70: item.cumple_70,
+          madurez_2_anos: madurez,
+          estabilidad_fin_org: estab,
+          candidata_valida_completa: Boolean(item.cumple_70 && madurez && estab),
+          notas: nota
+        });
+      });
+      return seleccionados;
+    }
+
+    function descargarSeleccion() {
+      const dataSel = recolectarSeleccion();
+      const blob = new Blob([JSON.stringify(dataSel, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `seleccion_${document.getElementById("consultorSelect").value.replace(/\s+/g, "_")}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function enviarEvaluacion() {
+      const estado = document.getElementById("estadoEnvio");
+      const dataSel = recolectarSeleccion();
+      if (dataSel.length === 0) {
+        estado.textContent = "Marca al menos una empresa candidata antes de enviar.";
+        return;
+      }
+      if (!GOOGLE_SCRIPT_URL.startsWith("https://")) {
+        estado.textContent = "Aún no configuras GOOGLE_SCRIPT_URL. Usa 'Descargar JSON de selección' para probar local o configura Apps Script en el siguiente paso.";
+        return;
+      }
+      estado.textContent = "Enviando evaluación...";
+      try {
+        await fetch(GOOGLE_SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ registros: dataSel })
+        });
+        estado.textContent = `✓ Enviados ${dataSel.length} registros a Google Sheets.`;
+      } catch (err) {
+        estado.textContent = "Error al enviar: " + err.message;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
